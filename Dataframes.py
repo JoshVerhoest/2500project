@@ -26,3 +26,5 @@ main_df = main_df.drop(columns=['events'])
 main_df = main_df.dropna(axis=0)
 
 main_df.to_csv("cleaned_hits.csv", index=False)
+
+print((main_df['hit'] == 1).sum() / len(main_df['hit']))
