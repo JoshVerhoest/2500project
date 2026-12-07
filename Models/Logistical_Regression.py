@@ -25,7 +25,9 @@ X_tr = df_tr[["launch_speed",
     "intercept_ball_minus_batter_pos_x_inches",
     "intercept_ball_minus_batter_pos_y_inches",
     "hc_x",
-    "hc_y"]].values
+    "hc_y",
+    "spray_angle"
+    ]].values
 y_tr = df_tr['hit'].values
 
 X_val = df_val[["launch_speed",
@@ -38,7 +40,8 @@ X_val = df_val[["launch_speed",
     "intercept_ball_minus_batter_pos_x_inches",
     "intercept_ball_minus_batter_pos_y_inches",
     "hc_x",
-    "hc_y"]].values
+    "hc_y",
+    "spray_angle"]].values
 y_val = df_val['hit'].values
 
 model = LogisticRegression()
@@ -60,7 +63,13 @@ def best_threshold(X_tr, y_tr, X_val, y_val):
             best_t, best_f1 = t, f
     print(best_t, best_f1)
 
+Feature_cols = ["launch_speed",
+    "launch_angle",
+    "bat_speed",
+    "swing_length",
+    "attack_angle",
+    "spray_angle"]
 
 best_threshold(X_tr, y_tr, X_val, y_val)
-   
+best_threshold(df_tr[Feature_cols], y_tr, df_val[Feature_cols], y_val)
 
