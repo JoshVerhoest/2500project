@@ -1,21 +1,28 @@
-import pandas as pd
-import matplotlib.pyplot as plt
-from sklearn.model_selection import train_test_split
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, classification_report
+from pathlib import Path
+
 import numpy as np
+import pandas as pd
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (
+    accuracy_score,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+
+DATA_PATH = Path(__file__).resolve().parent.parent / "cleaned_hits.csv"
+
+TARGET = "hit"
 
 
 
-df = pd.read_csv('cleaned_hits.csv')
-
-
-df_tr, df_te = train_test_split(df,test_size=0.2,random_state=42)
-df_tr, df_val = train_test_split(df_tr,test_size=0.2,random_state=21)
-
-
-
-X_tr = df_tr[["launch_speed",
+ALL_FEATURES = [
+    "launch_speed",
     "launch_angle",
     "bat_speed",
     "swing_length",
@@ -26,50 +33,81 @@ X_tr = df_tr[["launch_speed",
     "intercept_ball_minus_batter_pos_y_inches",
     "hc_x",
     "hc_y",
-    "spray_angle"
-    ]].values
-y_tr = df_tr['hit'].values
+]
 
-X_val = df_val[["launch_speed",
-    "launch_angle",
-    "bat_speed",
-    "swing_length",
-    "attack_angle",
-    "attack_direction",
-    "swing_path_tilt",
-    "intercept_ball_minus_batter_pos_x_inches",
-    "intercept_ball_minus_batter_pos_y_inches",
-    "hc_x",
+
+REDUCED_FEATURES = [
     "hc_y",
-    "spray_angle"]].values
-y_val = df_val['hit'].values
+    "launch_angle",
+    "launch_speed",
+    "intercept_ball_minus_batter_pos_x_inches",
+]
 
-model = LogisticRegression()
-model.fit(X_tr, y_tr)
 
-y_pred = model.predict(X_val)
+def split_data(df, test_seed=42, val_seed=21):
+    """Split into train / validation / test (64% / 16% / 20%)."""
+    df_tr, df_te = train_test_split(df, test_size=0.2, random_state=test_seed)
+    df_tr, df_val = train_test_split(df_tr, test_size=0.2, random_state=val_seed)
+    return df_tr, df_val, df_te
 
-def best_threshold(X_tr, y_tr, X_val, y_val):
-    model = LogisticRegression()
+
+def fit_model(X_tr, y_tr):
+    """Standardize then fit logistic regression.
+
+    Scaling matters: the raw columns span very different ranges (hc_x ~0-250 vs
+    attack_angle ~0-40) and lbfgs does not converge in the default 100 iterations
+    without it.
+    """
+    model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))
     model.fit(X_tr, y_tr)
+    return model
+
+
+def best_threshold(model, X_val, y_val):
+    """Return the probability cutoff maximizing F1 on the validation set."""
     proba = model.predict_proba(X_val)[:, 1]
-    threshold = .35
+    thresholds = np.arange(0.05, 0.95, 0.01)
+    scores = [f1_score(y_val, proba >= t) for t in thresholds]
+    best = int(np.argmax(scores))
+    return thresholds[best], scores[best]
+
+
+def report(split_name, model, X, y, threshold):
+    proba = model.predict_proba(X)[:, 1]
     y_pred = (proba >= threshold).astype(int)
+    print(
+        f"  {split_name:11s}"
+        f" auc {roc_auc_score(y, proba):.4f}"
+        f"  accuracy {accuracy_score(y, y_pred):.4f}"
+        f"  precision {precision_score(y, y_pred, zero_division=0):.4f}"
+        f"  recall {recall_score(y, y_pred):.4f}"
+        f"  f1 {f1_score(y, y_pred):.4f}"
+    )
 
-    best_t, best_f1 = .5, 0
-    for t in np.arange(.05, .95, .01):
-        f = f1_score(y_val, proba >= t)
-        if f > best_f1:
-            best_t, best_f1 = t, f
-    print(best_t, best_f1)
 
-Feature_cols = ["launch_speed",
-    "launch_angle",
-    "bat_speed",
-    "swing_length",
-    "attack_angle",
-    "spray_angle"]
+def evaluate(label, features, df_tr, df_val, df_te):
+    """Fit on train, tune the threshold on validation, report honestly on test."""
+    model = fit_model(df_tr[features], df_tr[TARGET])
 
-best_threshold(X_tr, y_tr, X_val, y_val)
-best_threshold(df_tr[Feature_cols], y_tr, df_val[Feature_cols], y_val)
+    threshold, val_f1 = best_threshold(model, df_val[features], df_val[TARGET])
+    print(f"\n{label} ({len(features)} features)")
+    print(f"  threshold {threshold:.2f} chosen on validation (val f1 {val_f1:.4f})")
 
+    # Validation numbers are optimistic because the threshold was tuned on them.
+    # The test split is untouched until here, so it is the number to quote.
+    report("validation", model, df_val[features], df_val[TARGET], threshold)
+    report("test", model, df_te[features], df_te[TARGET], threshold)
+    return model, threshold
+
+
+def main():
+    df = pd.read_csv(DATA_PATH)
+    df_tr, df_val, df_te = split_data(df)
+    print(f"train {len(df_tr)}  validation {len(df_val)}  test {len(df_te)}")
+
+    evaluate("All features", ALL_FEATURES, df_tr, df_val, df_te)
+    evaluate("Reduced feature set", REDUCED_FEATURES, df_tr, df_val, df_te)
+
+
+if __name__ == "__main__":
+    main()
