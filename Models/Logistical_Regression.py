@@ -1,3 +1,6 @@
+# Logistic regression model that predicts whether a batted ball is a hit (1) or an out (0).
+# Compares a model using all features against one using a reduced feature set.
+
 from pathlib import Path
 
 import numpy as np
@@ -15,12 +18,14 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 
+# Cleaned dataset lives one folder above this script
 DATA_PATH = Path(__file__).resolve().parent.parent / "cleaned_hits.csv"
 
+# Column to predict: 1 = hit, 0 = out
 TARGET = "hit"
 
 
-
+# Every candidate feature: batted-ball, swing-mechanics, and hit-location columns
 ALL_FEATURES = [
     "launch_speed",
     "launch_angle",
@@ -36,6 +41,7 @@ ALL_FEATURES = [
 ]
 
 
+# Smaller subset of the most useful features
 REDUCED_FEATURES = [
     "hc_y",
     "launch_angle",
@@ -46,7 +52,9 @@ REDUCED_FEATURES = [
 
 def split_data(df, test_seed=42, val_seed=21):
     """Split into train / validation / test (64% / 16% / 20%)."""
+    # First carve off 20% as the final test set
     df_tr, df_te = train_test_split(df, test_size=0.2, random_state=test_seed)
+    # Then take 20% of the remainder (16% overall) as the validation set
     df_tr, df_val = train_test_split(df_tr, test_size=0.2, random_state=val_seed)
     return df_tr, df_val, df_te
 
@@ -65,7 +73,9 @@ def fit_model(X_tr, y_tr):
 
 def best_threshold(model, X_val, y_val):
     """Return the probability cutoff maximizing F1 on the validation set."""
+    # Predicted probability of a hit for each validation row
     proba = model.predict_proba(X_val)[:, 1]
+    # Try cutoffs from 0.05 to 0.94 and keep the one with the highest F1
     thresholds = np.arange(0.05, 0.95, 0.01)
     scores = [f1_score(y_val, proba >= t) for t in thresholds]
     best = int(np.argmax(scores))
@@ -73,8 +83,11 @@ def best_threshold(model, X_val, y_val):
 
 
 def report(split_name, model, X, y, threshold):
+    """Print AUC, accuracy, precision, recall and F1 for one data split."""
     proba = model.predict_proba(X)[:, 1]
-    y_pred = (proba >= threshold).astype(int)
+    # Convert probabilities to 0/1 predictions using the chosen cutoff.
+    # AUC below uses the raw probabilities, so it doesn't depend on the threshold.
+    y_pred =(proba >= threshold).astype(int)
     print(
         f"  {split_name:11s}"
         f" auc {roc_auc_score(y, proba):.4f}"
@@ -102,9 +115,11 @@ def evaluate(label, features, df_tr, df_val, df_te):
 
 def main():
     df = pd.read_csv(DATA_PATH)
+    # One split shared by both feature sets so the comparison is fair
     df_tr, df_val, df_te = split_data(df)
     print(f"train {len(df_tr)}  validation {len(df_val)}  test {len(df_te)}")
 
+    # Run the full fit / tune / evaluate flow once per feature set
     evaluate("All features", ALL_FEATURES, df_tr, df_val, df_te)
     evaluate("Reduced feature set", REDUCED_FEATURES, df_tr, df_val, df_te)
 
